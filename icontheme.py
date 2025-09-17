@@ -17,81 +17,81 @@ import argparse
 
 menu_def = '''
 <interface>
-<menu id="preference_menu">
+  <menu id="preference_menu">
     <section>
-    <item>
+      <item>
         <attribute name="label">New</attribute>
         <attribute name="action">win.new</attribute>
-    </item>
-    <item>
+      </item>
+      <item>
         <attribute name="label">Open</attribute>
         <attribute name="action">win.open_theme</attribute>
-    </item>
-    <item>
+      </item>
+      <item>
         <attribute name="label">Save</attribute>
         <attribute name="action">win.save</attribute>
-    </item>
-    <item>
+      </item>
+      <item>
         <attribute name="label">Save As</attribute>
         <attribute name="action">win.save_as</attribute>
-    </item>
+      </item>
     </section>
     <section>
     <submenu id="base_theme_submenu">
-    <attribute name="label" translatable="yes">_Base Theme</attribute>
-    <section>
-    </section>
+      <attribute name="label" translatable="yes">_Base Theme</attribute>
+      <section>
+      </section>
     </submenu>
     </section>
     <section>
-    <item>
+      <item>
         <attribute name="label">_Theme Options</attribute>
         <attribute name="action">win.theme_options_window</attribute>
-    </item>
-    <item>
+      </item>
+      <item>
         <attribute name="label">About</attribute>
         <attribute name="action">win.show_about</attribute>
-    </item>
-    <item>
+      </item>
+      <item>
         <attribute name="label">Quit</attribute>
         <attribute name="action">win.quit</attribute>
-    </item>
+      </item>
     </section>
-</menu>
-<menu id="icon_context_menu">
+  </menu>
+  <menu id="icon_context_menu">
     <section>
-    <item>
+      <item>
         <attribute name="label">Icon Context</attribute>
         <attribute name="action">disabled</attribute>
-    </item>
-    <item>
+      </item>
+      <item>
         <attribute name="label">All</attribute>
         <attribute name="action">win.change-context</attribute>
         <attribute name="target">All</attribute>
-    </item>
-    <item>
+      </item>
+      <item>
         <attribute name="label">Typical</attribute>
         <attribute name="action">win.change-context</attribute>
         <attribute name="target">Typical</attribute>
-    </item>
+      </item>
     </section>
-</menu>
-<menu id="right_click_menu">
+  </menu>
+  <menu id="right_click_menu">
     <section>
-    <item>
+      <item>
         <attribute name="label">Change Icon</attribute>
         <attribute name="action">win.change</attribute>
-    </item>
-    <item>
+      </item>
+      <item>
         <attribute name="label">Copy</attribute>
         <attribute name="action">win.copy</attribute>
-    </item>
-    <item>
+      </item>
+      <item>
         <attribute name="label">Paste</attribute>
         <attribute name="action">win.paste</attribute>
-    </item>
+      </item>
     </section>
-</menu>
+  </menu>
 </interface>
 '''
 
@@ -213,8 +213,8 @@ class IconTheme(Gtk.Application):
         self.selected_theme = None
 
         Gtk.Application.__init__(self,
-                                application_id="icon.theme",
-                                flags=Gio.ApplicationFlags.FLAGS_NONE)
+                                 application_id="icon.theme",
+                                 flags=Gio.ApplicationFlags.FLAGS_NONE)
         # https://developer.gnome.org/gio/unstable/GApplication.html#g-application-id-is-valid
 
 
@@ -260,10 +260,6 @@ class IconTheme(Gtk.Application):
         self.get_theme()
         self.update_available_icons()
 
-        iconview = self.builder.get_object("select_icons")
-        iconview.drag_dest_set(Gtk.DestDefaults.ALL, [Gtk.TargetEntry.new("text/uri-list", 0, 0)], Gdk.DragAction.COPY)
-        iconview.connect("drag-data-received", self.on_drag_data_received)
-
         if self.theme_file_path:
             self.process_theme_file(self.theme_file_path)
             self.apply_theme()
@@ -273,53 +269,6 @@ class IconTheme(Gtk.Application):
             self.change_context_menu_radio.set_state(GLib.Variant("s", 'All'))
 
         self.window.show_all()
-
-    def on_drag_data_received(self, widget, drag_context, x, y, data, info, time):
-        log.debug("Drag and drop received")
-
-        # Which icon was dropped onto?
-        dest = widget.get_dest_item_at_pos(x, y)
-        if not dest:
-            log.debug("Drop not on an icon")
-            drag_context.finish(False, False, time)
-            return
-
-        path, pos = dest  # path = Gtk.TreePath
-        liststore = self.builder.get_object("available_icons")
-        treeiter = liststore.get_iter(path)
-
-        if not treeiter:
-            log.debug("Could not resolve drop target")
-            drag_context.finish(False, False, time)
-            return
-
-        name = liststore.get_value(treeiter, 1)
-        context = liststore.get_value(treeiter, 3)
-        filepath = liststore.get_value(treeiter, 4)
-        fullname = liststore.get_value(treeiter, 5)
-        log.debug(f"Dropped onto icon: {name}, {fullname}")
-
-        # Handle the dropped files
-        if data.get_length() >= 0:
-            uris = data.get_uris()
-            magi = magic.Magic(mime_encoding=True, mime=True)
-
-            for uri in uris:
-                dropped_file = Path(GLib.filename_from_uri(uri)[0])
-                if not dropped_file.exists():
-                    continue
-
-                mimetype = magi.from_file(str(dropped_file)).split(";")[0]
-                if mimetype in IMAGE_FILES:
-                    log.debug(f"Dropped file type: {mimetype}")
-                    self.selected_file = dropped_file
-                    self.get_replacement_icons(dropped_file, mimetype)
-                    if self.replacement_images:
-                        self.replace_icons([(name, context, filepath, fullname)])
-                else:
-                    self.wrong_image_file_error(str(dropped_file), mimetype)
-
-        drag_context.finish(True, False, time)
 
     def copy(self, *args):
         pixbufs = self.get_selected_pixbuf()
@@ -382,7 +331,7 @@ class IconTheme(Gtk.Application):
         for context in self.ALL_ICONS:
             for icon in self.ALL_ICONS[context]:
                 if ((not self.show_symbolics and "symbolic" in icon)
-                    # or  (self.skip_legacy and context == "Legacy"
+                     # or  (self.skip_legacy and context == "Legacy"
                     ):
                     continue
                 try:
@@ -419,7 +368,7 @@ class IconTheme(Gtk.Application):
                 # This if statement just checks for a filter and if context is set
                 #log.debug(f"{self.global_context} {self.global_context in icon_item}")
                 if ((not filter or icon_item[1].find(filter) >= 0) and
-                    (not self.global_context or self.global_context in icon_item)):
+                     (not self.global_context or self.global_context in icon_item)):
 
                     self.available_icons.append(
                         [
@@ -614,7 +563,7 @@ class IconTheme(Gtk.Application):
         if close:
             text = "Close without saving?"
             dialog.add_buttons(
-            Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,"Close Without Saving",1, "Save and Close", 2
+               Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,"Close Without Saving",1, "Save and Close", 2
             )
         else:
             text = "Open new theme without saving changes?"
@@ -1153,21 +1102,17 @@ class IconTheme(Gtk.Application):
             log.debug("Error Message Closed")
             dialog.destroy()
 
-    def replace_icons(self, target_icons=None):
-        """Replace icons for either the selected ones, or a specific target."""
-        icons_to_replace = target_icons or self.get_selected()
+    def replace_icons(self):
 
-        for icon_entry in icons_to_replace:
-            fullname = icon_entry[3]
-            self.changes[fullname] = dict()
-            self.changes[fullname]['Contexts'] = self.get_context(fullname)
-            self.changes[fullname]['Icons'] = []
+        for selected_icon in self.get_selected():
+            self.changes[selected_icon[3]] = dict()
+            self.changes[selected_icon[3]]['Contexts'] = self.get_context(selected_icon[3])
+            self.changes[selected_icon[3]]['Icons'] = list()
             for icon in self.replacement_images:
-                self.changes[fullname]['Icons'].append([icon[0], icon[1], self.replacement_icon_path])
+                self.changes[selected_icon[3]]['Icons'].append([icon[0], icon[1], self.replacement_icon_path])
 
         self.save_button(True)
         self.apply_changes()
-
 
     def apply_changes(self):
 
