@@ -17,81 +17,81 @@ import argparse
 
 menu_def = '''
 <interface>
-  <menu id="preference_menu">
+<menu id="preference_menu">
     <section>
-      <item>
+    <item>
         <attribute name="label">New</attribute>
         <attribute name="action">win.new</attribute>
-      </item>
-      <item>
+    </item>
+    <item>
         <attribute name="label">Open</attribute>
         <attribute name="action">win.open_theme</attribute>
-      </item>
-      <item>
+    </item>
+    <item>
         <attribute name="label">Save</attribute>
         <attribute name="action">win.save</attribute>
-      </item>
-      <item>
+    </item>
+    <item>
         <attribute name="label">Save As</attribute>
         <attribute name="action">win.save_as</attribute>
-      </item>
+    </item>
     </section>
     <section>
     <submenu id="base_theme_submenu">
-      <attribute name="label" translatable="yes">_Base Theme</attribute>
-      <section>
-      </section>
+    <attribute name="label" translatable="yes">_Base Theme</attribute>
+    <section>
+    </section>
     </submenu>
     </section>
     <section>
-      <item>
+    <item>
         <attribute name="label">_Theme Options</attribute>
         <attribute name="action">win.theme_options_window</attribute>
-      </item>
-      <item>
+    </item>
+    <item>
         <attribute name="label">About</attribute>
         <attribute name="action">win.show_about</attribute>
-      </item>
-      <item>
+    </item>
+    <item>
         <attribute name="label">Quit</attribute>
         <attribute name="action">win.quit</attribute>
-      </item>
+    </item>
     </section>
-  </menu>
-  <menu id="icon_context_menu">
+</menu>
+<menu id="icon_context_menu">
     <section>
-      <item>
+    <item>
         <attribute name="label">Icon Context</attribute>
         <attribute name="action">disabled</attribute>
-      </item>
-      <item>
+    </item>
+    <item>
         <attribute name="label">All</attribute>
         <attribute name="action">win.change-context</attribute>
         <attribute name="target">All</attribute>
-      </item>
-      <item>
+    </item>
+    <item>
         <attribute name="label">Typical</attribute>
         <attribute name="action">win.change-context</attribute>
         <attribute name="target">Typical</attribute>
-      </item>
+    </item>
     </section>
-  </menu>
-  <menu id="right_click_menu">
+</menu>
+<menu id="right_click_menu">
     <section>
-      <item>
+    <item>
         <attribute name="label">Change Icon</attribute>
         <attribute name="action">win.change</attribute>
-      </item>
-      <item>
+    </item>
+    <item>
         <attribute name="label">Copy</attribute>
         <attribute name="action">win.copy</attribute>
-      </item>
-      <item>
+    </item>
+    <item>
         <attribute name="label">Paste</attribute>
         <attribute name="action">win.paste</attribute>
-      </item>
+    </item>
     </section>
-  </menu>
+</menu>
 </interface>
 '''
 
@@ -174,10 +174,10 @@ libexec_dir = running_folder
 
 class IconTheme(Gtk.Application):
     def __init__(
-        self, 
-        filename=None, 
-        show_symbolics=True, 
-        context="Typical", 
+        self,
+        filename=None,
+        show_symbolics=True,
+        context="Typical",
         skip_legacy_context=True,
     ):
 
@@ -213,8 +213,8 @@ class IconTheme(Gtk.Application):
         self.selected_theme = None
 
         Gtk.Application.__init__(self,
-                                 application_id="icon.theme",
-                                 flags=Gio.ApplicationFlags.FLAGS_NONE)
+                                application_id="icon.theme",
+                                flags=Gio.ApplicationFlags.FLAGS_NONE)
         # https://developer.gnome.org/gio/unstable/GApplication.html#g-application-id-is-valid
 
 
@@ -234,7 +234,7 @@ class IconTheme(Gtk.Application):
         "on_key_press_event" : self.on_key_press_event,
         "on_select_icons_button_press_event" : self.show_right_click_menu,
         }
-        
+
         self.builder = Gtk.Builder()
         self.builder.add_from_file(libexec_dir+"/icontheme.ui")
         self.builder.connect_signals(self.handlers)
@@ -260,15 +260,66 @@ class IconTheme(Gtk.Application):
         self.get_theme()
         self.update_available_icons()
 
+        iconview = self.builder.get_object("select_icons")
+        iconview.drag_dest_set(Gtk.DestDefaults.ALL, [Gtk.TargetEntry.new("text/uri-list", 0, 0)], Gdk.DragAction.COPY)
+        iconview.connect("drag-data-received", self.on_drag_data_received)
+
         if self.theme_file_path:
             self.process_theme_file(self.theme_file_path)
             self.apply_theme()
 
-        
+
         if not self.global_context:
             self.change_context_menu_radio.set_state(GLib.Variant("s", 'All'))
 
         self.window.show_all()
+
+    def on_drag_data_received(self, widget, drag_context, x, y, data, info, time):
+        log.debug("Drag and drop received")
+
+        # Which icon was dropped onto?
+        dest = widget.get_dest_item_at_pos(x, y)
+        if not dest:
+            log.debug("Drop not on an icon")
+            drag_context.finish(False, False, time)
+            return
+
+        path, pos = dest  # path = Gtk.TreePath
+        liststore = self.builder.get_object("available_icons")
+        treeiter = liststore.get_iter(path)
+
+        if not treeiter:
+            log.debug("Could not resolve drop target")
+            drag_context.finish(False, False, time)
+            return
+
+        name = liststore.get_value(treeiter, 1)
+        context = liststore.get_value(treeiter, 3)
+        filepath = liststore.get_value(treeiter, 4)
+        fullname = liststore.get_value(treeiter, 5)
+        log.debug(f"Dropped onto icon: {name}, {fullname}")
+
+        # Handle the dropped files
+        if data.get_length() >= 0:
+            uris = data.get_uris()
+            magi = magic.Magic(mime_encoding=True, mime=True)
+
+            for uri in uris:
+                dropped_file = Path(GLib.filename_from_uri(uri)[0])
+                if not dropped_file.exists():
+                    continue
+
+                mimetype = magi.from_file(str(dropped_file)).split(";")[0]
+                if mimetype in IMAGE_FILES:
+                    log.debug(f"Dropped file type: {mimetype}")
+                    self.selected_file = dropped_file
+                    self.get_replacement_icons(dropped_file, mimetype)
+                    if self.replacement_images:
+                        self.replace_icons([(name, context, filepath, fullname)])
+                else:
+                    self.wrong_image_file_error(str(dropped_file), mimetype)
+
+        drag_context.finish(True, False, time)
 
     def copy(self, *args):
         pixbufs = self.get_selected_pixbuf()
@@ -276,7 +327,7 @@ class IconTheme(Gtk.Application):
             pixbuf = pixbufs[-1]
             log.debug('Copying to clipboard')
             self.clipboard.set_image(pixbuf)
-    
+
     def paste(self, *args):
         image = self.clipboard.wait_for_image()
         icons_to_change = self.get_selected()
@@ -290,7 +341,7 @@ class IconTheme(Gtk.Application):
                 squared = image.scale_simple(h, h, GdkPixbuf.InterpType.BILINEAR)
             else:
                 squared = image.scale_simple(w, w, GdkPixbuf.InterpType.BILINEAR)
-            
+
             dimensions = [16, 22, 24, 32, 48, 64, 96, 128, 256, 512]
             new_img = ''
             # if the size is not one of the support sizes, resize it (max is 512)
@@ -311,14 +362,14 @@ class IconTheme(Gtk.Application):
 
             log.debug(f"New image from clipboard ({image.get_height()}x{image.get_width()})")
             self.replacement_images.append([image, image.get_height()])
-            self.replace_icons()                
-    
+            self.replace_icons()
+
 
     def show_right_click_menu(self, widget, event):
         if event.type == Gdk.EventType.BUTTON_PRESS and event.button == 3:
             log.debug("Showing right click menu")
             self.right_click_menu_button.popup_at_pointer(event)
-    
+
     def update_all_icons(self):
         gtk_icon = Gtk.IconTheme.get_default()
         contexts = gtk_icon.list_contexts()
@@ -330,8 +381,8 @@ class IconTheme(Gtk.Application):
         self.icons_list.clear()
         for context in self.ALL_ICONS:
             for icon in self.ALL_ICONS[context]:
-                if ((not self.show_symbolics and "symbolic" in icon) 
-                     # or  (self.skip_legacy and context == "Legacy"
+                if ((not self.show_symbolics and "symbolic" in icon)
+                    # or  (self.skip_legacy and context == "Legacy"
                     ):
                     continue
                 try:
@@ -346,20 +397,20 @@ class IconTheme(Gtk.Application):
     def update_available_icons(self,filter=None):
         log.debug(f"Copying icons to available_icons GTK List store. Context: {self.global_context} Filter: {filter}")
         self.available_icons.clear()
-        
+
         if not self.icons_list:
             self.get_theme_icons_all()
 
         for icon_item in self.icons_list:
             #print(f'{self.global_context} {self.global_context == "Typical"} and {icon_item[1]} {icon_item[1] in ICONS}')
-            if ((self.global_context == "Typical" and icon_item[1] in ICONS) and 
+            if ((self.global_context == "Typical" and icon_item[1] in ICONS) and
                 (not filter or icon_item[1].find(filter) >= 0)):
-                
+
                 self.available_icons.append(
                     [
-                        icon_item[0].scale_simple(64, 64, GdkPixbuf.InterpType.BILINEAR), 
-                        f"{icon_item[1]:.20}" , 
-                        icon_item[2], 
+                        icon_item[0].scale_simple(64, 64, GdkPixbuf.InterpType.BILINEAR),
+                        f"{icon_item[1]:.20}" ,
+                        icon_item[2],
                         icon_item[3],
                         icon_item[4],
                         icon_item[1]
@@ -368,13 +419,13 @@ class IconTheme(Gtk.Application):
                 # This if statement just checks for a filter and if context is set
                 #log.debug(f"{self.global_context} {self.global_context in icon_item}")
                 if ((not filter or icon_item[1].find(filter) >= 0) and
-                     (not self.global_context or self.global_context in icon_item)):
+                    (not self.global_context or self.global_context in icon_item)):
 
                     self.available_icons.append(
                         [
-                            icon_item[0].scale_simple(64, 64, GdkPixbuf.InterpType.BILINEAR), 
-                            f"{icon_item[1]:.20}" , 
-                            icon_item[2], 
+                            icon_item[0].scale_simple(64, 64, GdkPixbuf.InterpType.BILINEAR),
+                            f"{icon_item[1]:.20}" ,
+                            icon_item[2],
                             icon_item[3],
                             icon_item[4],
                             icon_item[1]
@@ -406,7 +457,7 @@ class IconTheme(Gtk.Application):
 
 
     def save_as(self, button=None, variant=None):
-        
+
         dialog = Gtk.FileChooserDialog(
             title="Create new Icon theme folder",
             action=Gtk.FileChooserAction.SELECT_FOLDER,
@@ -426,7 +477,7 @@ class IconTheme(Gtk.Application):
             selected_folder = dialog.get_filename()
             log.debug(f"Saving : {selected_folder}")
             dialog.destroy()
-            
+
         elif response_id == Gtk.ResponseType.CANCEL:
             log.debug("File open cancelled")
             dialog.destroy()
@@ -435,7 +486,7 @@ class IconTheme(Gtk.Application):
             log.debug("File chooser dialog closed")
             dialog.destroy()
             return
-        
+
         icon_theme_folder = Path(selected_folder) / self.theme_config_file['Icon Theme']['Name'].lower().replace(" ","-")
 
         if icon_theme_folder.exists():
@@ -444,9 +495,9 @@ class IconTheme(Gtk.Application):
                 return
             else:
                 self.rmdir(icon_theme_folder)
-        
+
         self.theme_file_path = icon_theme_folder
-            
+
         self.save_all_changes(icon_theme_folder)
 
     def save_all_changes(self, folder):
@@ -484,7 +535,7 @@ class IconTheme(Gtk.Application):
                     log.debug(f"Saving: {size_context_folder}/{name}.png")
                     size_context_path = folder / size_context_folder
                     size_context_path.mkdir(parents=True, exist_ok=True)
-                    
+
                     if self.theme_config_file.has_section(size_context_folder):
                         log.debug(f"Section {size_context_folder} already exists in config")
                     else:
@@ -492,17 +543,17 @@ class IconTheme(Gtk.Application):
                         self.theme_config_file[size_context_folder]['Context'] = context
                         self.theme_config_file[size_context_folder]['Size'] = str(size)
                         self.theme_config_file[size_context_folder]['Type'] = "Fixed"
-                    
+
                     size_context_name_path = size_context_path / f"{name}.png"
                     log.debug(f"Writting: {str(size_context_name_path)}")
                     pixbuf.savev(str(size_context_name_path),"png",[], [])
 
             self.theme_file_changes[name] = self.changes[name]
-                
-                    
+
+
 
         self.theme_config_file['Icon Theme']['Inherits'] = f"{self.base_theme},hicolor"
-        
+
 
         # update Directorie= entry and get largest icon size per context
         sizes = {}
@@ -510,10 +561,10 @@ class IconTheme(Gtk.Application):
             if section not in ['Icon Theme']:
                 if section not in self.theme_config_file['Icon Theme']['Directories']:
                     self.theme_config_file['Icon Theme']['Directories'] += f",{section}"
-                
+
                 size = self.theme_config_file[section]['Size']
                 context = self.theme_config_file[section]['Context']
-                
+
                 if context not in sizes:
                     sizes[context] = size
 
@@ -521,7 +572,7 @@ class IconTheme(Gtk.Application):
                     sizes[context] = size
 
         self.theme_config_file['Icon Theme']['Directories'] = self.theme_config_file['Icon Theme']['Directories'].lstrip(",")
-        # Get largest icon and make it scaleable        
+        # Get largest icon and make it scaleable
         for section in self.theme_config_file.sections():
             if section not in ['Icon Theme']:
                 context = self.theme_config_file[section]['Context']
@@ -544,14 +595,14 @@ class IconTheme(Gtk.Application):
                                 file.unlink()
             if icon_name in self.theme_file_changes:
                 self.theme_file_changes.pop(icon_name, None)
-        
+
         self.deleted = {}
         self.changes = {}
 
 
         with open(str(folder / "index.theme"), 'w') as index_theme_file:
             self.theme_config_file.write(index_theme_file, space_around_delimiters=False)
-        
+
         self.save_button(False)
 
     def save_or_not_dialog(self, close=False):
@@ -563,7 +614,7 @@ class IconTheme(Gtk.Application):
         if close:
             text = "Close without saving?"
             dialog.add_buttons(
-               Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,"Close Without Saving",1, "Save and Close", 2
+            Gtk.STOCK_CANCEL, Gtk.ResponseType.CANCEL,"Close Without Saving",1, "Save and Close", 2
             )
         else:
             text = "Open new theme without saving changes?"
@@ -588,7 +639,7 @@ class IconTheme(Gtk.Application):
                 self.rmdir(item)
             else:
                 item.unlink()
-        directory.rmdir()    
+        directory.rmdir()
 
     def open_theme(self, button=None, action=None):
         log.debug("Select Icon Theme File Button Pressed")
@@ -601,7 +652,7 @@ class IconTheme(Gtk.Application):
                 self.save()
             elif response == -6: # Gtk.ResponseType.Cancel errors?
                 return
-        
+
         self.save_button(False)
 
         dialog = Gtk.FileChooserDialog(
@@ -639,7 +690,7 @@ class IconTheme(Gtk.Application):
         dialog.show()
 
     def choose_icon(self, button=None, path=None):
-            
+
         log.debug("Choose Icon button pressed")
         dialog = Gtk.FileChooserDialog(
             title="Please choose a file",
@@ -687,12 +738,12 @@ class IconTheme(Gtk.Application):
             name, context, filepath, fullname = selection[-1]
             # if this icon already has been changed
             # show the folder the icon was from not the default
-            if fullname in self.changes:        
+            if fullname in self.changes:
                 dialog.set_current_folder(str(Path(filepath).parents[0]))
 
         # show the dialog
-        dialog.show()  
-    
+        dialog.show()
+
 
         # callback function for the dialog open_dialog
     def open_theme_response(self, dialog, response_id):
@@ -707,7 +758,7 @@ class IconTheme(Gtk.Application):
             log.debug(f"File selected: {self.theme_file_path}")
             self.process_theme_file(self.theme_file_path)
             self.apply_theme()
-            
+
 
         # if response is "CANCEL" (the button "Cancel" has been clicked)
         elif response_id == Gtk.ResponseType.CANCEL:
@@ -718,7 +769,7 @@ class IconTheme(Gtk.Application):
 
     def process_theme_file(self, theme_file_path):
         log.debug(f"Processing theme file: {theme_file_path}")
-            
+
         try:
             theme_config_file = configparser.ConfigParser()
             theme_config_file.optionxform = str
@@ -728,15 +779,15 @@ class IconTheme(Gtk.Application):
             return
 
         self.theme_config_file = theme_config_file
-        
+
         if not self.theme_config_file.has_section('Icon Theme'):
             self.invalid_theme_file(theme_file_path,"missing section 'Icon Theme'")
             return
-        
+
         if not self.theme_config_file.has_option('Icon Theme','Comment'):
             self.invalid_theme_file(theme_file_path,"missing 'Comment' option in 'Icon Theme' section")
             return
-        
+
         log.debug(f"Done injesting: {self.theme_file_path}")
 
 
@@ -748,7 +799,7 @@ class IconTheme(Gtk.Application):
             inherits = self.theme_config_file['Icon Theme']['Inherits'].split(",")[0].strip('"')
 
         log.debug(f"Theme is based on {inherits}")
-        
+
 
         self.changes = dict()
         found = False
@@ -765,14 +816,14 @@ class IconTheme(Gtk.Application):
 
         if inherits in ['default','hicolor']:
             log.debug(f'Theme inherits {inherits} not changing system base theme')
-        
-        
-        
-        # Load all the icons in the various folders in to a dict of lists: 
+
+
+
+        # Load all the icons in the various folders in to a dict of lists:
         #     { icon-name : [context, [pixbuf, size, filepath]] }
         theme_PATH = Path(self.theme_file_path).parent
         images_in_theme = (
-                list(theme_PATH.glob(f"**/*.png")) + 
+                list(theme_PATH.glob(f"**/*.png")) +
                 list(theme_PATH.glob(f"**/*.PNG"))
             )
 
@@ -793,14 +844,14 @@ class IconTheme(Gtk.Application):
 
             if 'Contexts' not in self.theme_file_changes[name]:
                 self.theme_file_changes[name]['Contexts'] = list()
-            
+
             if 'Icons' not in self.theme_file_changes[name]:
                 self.theme_file_changes[name]['Icons'] = list()
-            
+
             for context_name, context_folder in CONTEXTS.items():
                 if context_folder == context and context_name not in self.theme_file_changes[name]['Contexts']:
                     self.theme_file_changes[name]['Contexts'].append(context_name)
-            
+
             if self.theme_icon_size_already_exists(size, self.theme_file_changes[name]['Icons']):
                 # skip if the size is already in here
                 # this isn't great if the theme has different icons of same name different contexts
@@ -816,10 +867,10 @@ class IconTheme(Gtk.Application):
             if size in row:
                 return True
         return False
-        
+
     def open_icon_response(self, dialog, response_id):
         log.debug("Open file response")
-        
+
         magi = magic.Magic(mime_encoding=True, mime=True)
         open_dialog = dialog
         # if response is "ACCEPT" (the button "Open" has been clicked)
@@ -841,9 +892,9 @@ class IconTheme(Gtk.Application):
             log.debug("File open cancelled")
         # destroy the FileChooserDialog
         dialog.destroy()
-        
 
-    
+
+
     def get_replacement_icons(self, selected_file, mimetype):
         ''' Gets one or more replacement images from ICO, ILC, DLL, EXE, PNG or JPG images
             Returns a list of lists with [pixbuf, dimension (64x64, 32x32, etc)]
@@ -880,7 +931,7 @@ class IconTheme(Gtk.Application):
                 icon_data = self.replacement_icons_lib.extract_best()
                 log.debug(f"{len(icon_data)} icons available")
                 self.select_icon_from_exec(icon_data)
-                
+
     def process_image_file(self, image_file_path):
         # is the file an image?
             img = Image.open(str(image_file_path))
@@ -891,7 +942,7 @@ class IconTheme(Gtk.Application):
                     img.resize((img.height, img.height))
                 else:
                     img.resize((img.width, img.width))
-            
+
             dimensions = [16, 22, 24, 32, 48, 64, 96, 128, 256, 512]
             new_img = ''
             # if the size is not one of the support sizes, resize it (max is 512)
@@ -966,7 +1017,7 @@ class IconTheme(Gtk.Application):
         for treeview in self.iconview.get_selected_items():
             treeiter = self.icon_view_liststore.get_iter(treeview)
             id = self.icon_view_liststore.get_value(treeiter, 1)
-            
+
             for icon in self.replacement_icons_lib.extract_all():
                 # Some icons in exe/Dlls have an index, whereas icon libraries (ICL) do not
                 # this if statement gets the icon corresponding to an ID or Index (if it exists)
@@ -989,14 +1040,14 @@ class IconTheme(Gtk.Application):
                 return
 
         elif icon_name in self.theme_file_changes:
-            
+
             if icon_name not in self.deleted:
                 self.deleted[icon_name] = list()
 
             if context not in self.deleted[icon_name]:
                 log.debug(f"Removing from {str(self.theme_file_path)}")
                 self.deleted[icon_name].append(context)
-        
+
         else:
             log.debug("This Icon is part of the base theme and cannot be removed")
             return
@@ -1010,7 +1061,7 @@ class IconTheme(Gtk.Application):
         self.icons_list.append([pixbuf, icon_name , 0.5, context, filename])
         self.replace_icon_pixbuf(icon_name, pixbuf, filename)
         self.save_button(True)
-    
+
     def append_best_color_icon(self, icon):
         '''
         Appends the best color icon. Oftentimes Icons will come with 32x32 16 bit, 32 bit, 256 bit color icons
@@ -1022,20 +1073,20 @@ class IconTheme(Gtk.Application):
         except ValueError:
             log.error(f"Unable to open icon {icon['filename']}")
             return
-            
+
 
         for i in range(len(self.replacement_images)):
             # We only want highcolor icons, the higher the better
             # this if statement checks if the image size already exists
             # and if it does, if the color in the current icon great than the one
             # already in the list
-            if (self.replacement_images[i][1] == img.height and 
+            if (self.replacement_images[i][1] == img.height and
                 self.replacement_images[i][2] < icon['Colors']):
 
-                
+
                 self.replacement_images[i] = [self.image2pixbuf(img), img.height, icon['Colors']]
                 return
-        
+
         self.replacement_images.append([self.image2pixbuf(img), img.height, icon['Colors']])
 
     def icon_view_cancel(self, button):
@@ -1102,20 +1153,24 @@ class IconTheme(Gtk.Application):
             log.debug("Error Message Closed")
             dialog.destroy()
 
-    def replace_icons(self):   
+    def replace_icons(self, target_icons=None):
+        """Replace icons for either the selected ones, or a specific target."""
+        icons_to_replace = target_icons or self.get_selected()
 
-        for selected_icon in self.get_selected():
-            self.changes[selected_icon[3]] = dict()
-            self.changes[selected_icon[3]]['Contexts'] = self.get_context(selected_icon[3])
-            self.changes[selected_icon[3]]['Icons'] = list()
+        for icon_entry in icons_to_replace:
+            fullname = icon_entry[3]
+            self.changes[fullname] = dict()
+            self.changes[fullname]['Contexts'] = self.get_context(fullname)
+            self.changes[fullname]['Icons'] = []
             for icon in self.replacement_images:
-                self.changes[selected_icon[3]]['Icons'].append([icon[0], icon[1], self.replacement_icon_path])
-        
+                self.changes[fullname]['Icons'].append([icon[0], icon[1], self.replacement_icon_path])
+
         self.save_button(True)
         self.apply_changes()
-            
+
+
     def apply_changes(self):
-        
+
         log.debug("Applying changes to interface")
         # overlay custom changes over current theme
         for change in self.changes:
@@ -1126,8 +1181,8 @@ class IconTheme(Gtk.Application):
                     icon_pixbuf = row[0].scale_simple(64, 64, GdkPixbuf.InterpType.BILINEAR)
             log.debug(f"Applying new change to {change}")
             self.replace_icon_pixbuf(change, icon_pixbuf, self.replacement_icon_path)
-        
-    
+
+
     def apply_theme_file_changes(self):
         # if any exist apply theme file changes
         for change in self.theme_file_changes:
@@ -1313,12 +1368,12 @@ class IconTheme(Gtk.Application):
     def change_context(self, radiobutton=None, label=None):
 
         if label:
-            
+
             log.debug(f"Changing view to {label}")
-            
+
             self.global_context = label.get_string()
             radiobutton.set_state(label)
-            
+
             if label.get_string() == "All":
                 log.debug("Setting Global Context to None")
                 self.global_context = None
@@ -1328,7 +1383,7 @@ class IconTheme(Gtk.Application):
                     self.search_button.set_active(False)
                 self.searchbar.set_search_mode(False)
         self.update_available_icons()
-    
+
     def change_theme(self, radiobutton, label=None):
         theme_folder_name = label.get_string()
         status_string = f'Changing Base Theme to "{self.available_themes[theme_folder_name]["name"]}" Path: {theme_folder_name}'
@@ -1336,14 +1391,14 @@ class IconTheme(Gtk.Application):
         radiobutton.set_state(label)
         self.update_status_bar(message=status_string)
         self.base_theme = self.available_themes[theme_folder_name]["folder"]
-        Gtk.Settings.get_default().set_property("gtk-icon-theme-name", self.base_theme ) 
-        
+        Gtk.Settings.get_default().set_property("gtk-icon-theme-name", self.base_theme )
+
         log.debug("Refreshing Icons after base theme change")
         self.icons_list = list()
         self.update_all_icons()
         self.get_theme()
         self.update_available_icons()
-        self.apply_theme_file_changes() 
+        self.apply_theme_file_changes()
         # if icons are missing we add them to the list of available icons
         # but it means we have to refresh this list again
         self.update_available_icons()
@@ -1359,8 +1414,8 @@ class IconTheme(Gtk.Application):
         self.theme_config_file = configparser.ConfigParser()
         self.theme_config_file.optionxform = str
         self.theme_config_file.read_string(THEME_HEADER)
-        self.theme_file_path = '' 
-        self.icons_list = list()       
+        self.theme_file_path = ''
+        self.icons_list = list()
         self.update_all_icons()
         self.get_theme()
         self.update_available_icons()
@@ -1374,7 +1429,7 @@ class IconTheme(Gtk.Application):
         log.debug("Building Headerbar Menus")
         self.builder.add_from_string(menu_def)
         self.make_context_menu()
-        
+
         main_menu = self.builder.get_object('button_header_menu')
         main_menu.set_menu_model(self.builder.get_object('preference_menu'))
 
@@ -1430,7 +1485,7 @@ class IconTheme(Gtk.Application):
         self.right_click_menu_button.attach_to_widget(self.builder.get_object("select_icons"))
 
         self.make_base_theme_menu()
-        
+
     def make_base_theme_menu(self):
         base_theme_submenu = self.builder.get_object('base_theme_submenu')
 
@@ -1466,7 +1521,7 @@ class IconTheme(Gtk.Application):
             log.debug(f"Context: {context}")
             context_menuitem = Gio.MenuItem.new(context, f"win.change-context::{context}")
             context_menu.append_item(context_menuitem)
-        
+
 
         self.change_context_menu_radio = Gio.SimpleAction.new_stateful("change-context", GLib.VariantType.new("s"), GLib.Variant("s", "Typical"))
         self.change_context_menu_radio.connect("activate", self.change_context)
@@ -1482,11 +1537,11 @@ class IconTheme(Gtk.Application):
         rowstride = width * (3+int(has_alpha))
         pix = GdkPixbuf.Pixbuf.new_from_bytes(
                 data, # Image data in 8-bit/sample packed format inside a GLib.Bytes
-                GdkPixbuf.Colorspace.RGB, 
-                has_alpha, # Whether the data has an opacity channel 
+                GdkPixbuf.Colorspace.RGB,
+                has_alpha, # Whether the data has an opacity channel
                 8, # Number of bits per sample Max 8
-                width, 
-                height, 
+                width,
+                height,
                 rowstride
             )
         return pix
@@ -1516,7 +1571,7 @@ class IconTheme(Gtk.Application):
         self.theme_options_comment = Gtk.Entry()
         self.theme_options_comment.set_text(self.theme_config_file['Icon Theme']['Comment'])
         self.theme_options_comment.connect("activate", self.theme_options_ok)
-        
+
         vbox.pack_start(label1, True, True, 0)
         vbox.pack_start(self.theme_options_name, True, True, 0)
         vbox.pack_start(label2, True, True, 0)
